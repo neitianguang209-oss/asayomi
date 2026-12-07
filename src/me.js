@@ -158,7 +158,7 @@ export function mePage() {
       h('div', { class: 't' }, h('b', null, '同期の合言葉'),
         h('small', null, noPass ? 'まだ(またはちがう)ので、きろくはこの端末だけにあります。押して入れてください。' : '入っています。押すと入れ直せます。')));
     passRow.addEventListener('click', async () => {
-      if (!store.askPass()) return;
+      if (!(await store.askPass())) return;
       const ok = await store.syncState({ full: true });
       toast(ok ? 'つながりました' : 'つながりませんでした。合言葉と電波を確かめてください');
       paint();
