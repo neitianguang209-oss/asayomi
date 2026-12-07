@@ -1,4 +1,4 @@
-// 起動・上のバー(雑学／ニュースの切り替え)・画面の行き来
+// 起動・上のバー・下のタブ(今日／ニュース／雑学／マナー／学問)・画面の行き来・キーボードとスワイプ
 import * as store from './store.js';
 import { h, isDate, debounce, jDate } from './util.js';
 import { setRouter, go, replace, back } from './nav.js';
@@ -9,52 +9,74 @@ import { searchPage, presetSearch } from './search.js';
 import { unreadPage } from './unread.js';
 import { mePage } from './me.js';
 import { renderManner, renderStudy } from './manner.js';
-import { showLayer, closeLayer, hasLayer, xButton, toast } from './ui.js';
+import { renderHome } from './home.js';
+import { onListen, currentKey, isPlaying, toggle as togglePlay } from './listen.js';
+import { showLayer, closeLayer, hasLayer, currentLayer, closeSheet, xButton, toast } from './ui.js';
 import { icon } from './art.js';
 
 const viewEl = document.getElementById('view');
-const app = { mode: 'news', date: { trivia: null, news: null }, baseKey: '', ver: 0, dirty: false };
-try { const m = localStorage.getItem('asayomi:mode'); if (m === 'trivia' || m === 'manner' || m === 'study') app.mode = m; } catch (e) { /* 既定のまま */ }
+// 開いたときはいつも「今日」から(朝ひらいて ▶ を押すだけで済むように)
+const app = { mode: 'today', date: { trivia: null, news: null }, baseKey: '', ver: 0, dirty: false, article: null };
+const MODES = ['today', 'news', 'trivia', 'manner', 'study'];
 
-/* ---------- 上のバー ---------- */
-const bar = { seg: {}, badge: null };
+/* ---------- 上のバーと下のタブ ---------- */
+const bar = { seg: {} };
+const TABS = [['today', '今日', 'home'], ['news', 'ニュース', 'paper'], ['trivia', '雑学', 'bulb'], ['manner', 'マナー', 'bow'], ['study', '学問', 'book']];
 function buildBar() {
   const el = document.getElementById('bar');
-  const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'ニュース・雑学・マナー・学問の切り替え' });
-  for (const [mode, label] of [['news', 'ニュース'], ['trivia', '雑学'], ['manner', 'マナー'], ['study', '学問']]) {
-    const b = h('button', { type: 'button', role: 'tab' }, label);
+  el.append(h('div', { class: 'bar-in' },
+    h('button', { class: 'brandb', type: 'button', onclick: () => { replace('#/today'); window.scrollTo(0, 0); } }, 'あさよみ'),
+    h('div', { class: 'bar-r' },
+      h('button', { class: 'ib', type: 'button', 'aria-label': '振り返り', title: '振り返り', onclick: () => go('#/review') }, icon('cards')),
+      h('button', { class: 'ib', type: 'button', 'aria-label': 'さがす', title: 'さがす(/)', onclick: () => { presetSearch('all'); go('#/search'); } }, icon('search')),
+      h('button', { class: 'ib', type: 'button', 'aria-label': 'きろく・設定', title: 'きろく・設定', onclick: () => go('#/me') }, icon('me')))));
+  // 下のタブ(親指で届く所に)
+  const nav = h('nav', { class: 'tabbar', role: 'tablist', 'aria-label': '今日・ニュース・雑学・マナー・学問の切り替え' });
+  for (const [mode, label, ic] of TABS) {
+    const b = h('button', { type: 'button', role: 'tab' }, h('span', { class: 'tbi' }, icon(ic, 22)), h('span', { class: 'tbl' }, label));
     b.addEventListener('click', () => {
-      if (app.mode === mode) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      if (hasLayer()) closeLayer();
+      if (app.mode === mode && location.hash.split('/').length <= 2) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
       replace('#/' + mode);
       window.scrollTo(0, 0);
     });
     bar.seg[mode] = b;
-    seg.append(b);
+    nav.append(b);
   }
-  bar.badge = h('span', { class: 'badge', hidden: true });
-  el.append(h('div', { class: 'bar-in' }, seg, h('div', { class: 'bar-r' },
-    h('button', { class: 'ib', type: 'button', 'aria-label': '振り返り', onclick: () => go('#/review') }, icon('cards'), bar.badge),
-    h('button', { class: 'ib', type: 'button', 'aria-label': 'さがす', onclick: () => { presetSearch('all'); go('#/search'); } }, icon('search')),
-    h('button', { class: 'ib', type: 'button', 'aria-label': 'きろく・設定', onclick: () => go('#/me') }, icon('me')))));
+  document.body.append(nav);
 }
 function paintBar() {
-  for (const mode of ['news', 'trivia', 'manner', 'study']) {
+  for (const [mode] of TABS) {
     const b = bar.seg[mode];
     b.setAttribute('aria-selected', String(app.mode === mode));
-    // 開いていない方に、まだ1本も読んでいない最新分があれば赤い点
-    const latest = store.latest(mode);
-    const fresh = app.mode !== mode && latest && store.readCount(mode, latest) === 0;
-    const dot = b.querySelector('i');
-    if (fresh && !dot) b.append(h('i', { 'aria-label': '未読あり' }));
+    // まだ1本も読んでいない最新分があれば赤い点(今日のタブは、今日の分にまだの記事があれば)
+    let fresh;
+    if (mode === 'today') fresh = app.mode !== 'today' && ['news', 'trivia', 'manner', 'study'].some((k) => { const d = store.latest(k); return d && store.readCount(k, d) < store.itemsOf(k, d).length; });
+    else { const latest = store.latest(mode); fresh = app.mode !== mode && latest && store.readCount(mode, latest) === 0; }
+    const ic = b.querySelector('.tbi');
+    const dot = ic.querySelector('i');
+    if (fresh && !dot) ic.append(h('i', { 'aria-label': '未読あり' }));
     if (!fresh && dot) dot.remove();
   }
-  bar.badge.hidden = true; // 「たまっています」の数は出さない(振り返りはたまにでよい)
 }
 
 /* ---------- 一覧(下の層) ---------- */
 let baseSeq = 0;
 async function renderBase() {
   const kind = app.mode;
+  if (kind === 'today') {
+    const key = 'today|' + app.ver;
+    if (key === app.baseKey) return;
+    ++baseSeq;
+    const same = app.baseKey.startsWith('today|');
+    const y = window.scrollY;
+    app.baseKey = key;
+    app.dirty = false;
+    document.body.classList.remove('m-news');
+    renderHome(viewEl);
+    if (same) window.scrollTo(0, y);
+    return;
+  }
   if (kind === 'manner' || kind === 'study') { // マナー帳・学問ノートは日付で分けない
     const sd = app.date[kind] && store.dayOf(kind, app.date[kind]) ? app.date[kind] : '';
     const key = kind + '|' + sd + '|' + app.ver;
@@ -81,7 +103,9 @@ async function renderBase() {
   (kind === 'trivia' ? renderTrivia : renderNews)(viewEl, date);
   if (samePlace) window.scrollTo(0, y);
 }
-function refreshBase() {
+function refreshBase(why) {
+  // 「今日」は既読や聞いた位置の変化を自分で描き直すので、記録が変わっただけなら作り直さない
+  if (why === 'state' && app.mode === 'today' && !hasLayer()) { paintBar(); return; }
   app.ver++;
   if (hasLayer()) app.dirty = true; // 記事などを開いている間は裏で描き直さない
   else renderBase();
@@ -118,10 +142,12 @@ async function route() {
     const it = store.item(head, p[1], n);
     if (!it) { showLayer(missingPage(head, p[1]), 'in-u'); paintBar(); return; }
     store.markRead(it);
-    showLayer(triviaArticle(it), 'in-r');
+    showLayer(triviaArticle(it), app.article ? '' : 'in-r');
+    app.article = it;
     paintBar();
     return;
   }
+  app.article = null;
   if (head === 'trivia' || head === 'news') {
     if (p[2] && isDate(p[1])) {
       // 記事。下の一覧はそのまま(まだ何も出していなければ、その種類の最新を出しておく)
@@ -134,6 +160,7 @@ async function route() {
       if (!it) { showLayer(missingPage(head, p[1]), 'in-u'); paintBar(); return; }
       store.markRead(it); // 先に既読にする(下のボタンに「復習に入った」ことを出すため)
       showLayer(head === 'trivia' ? triviaArticle(it) : newsArticle(it), head === 'trivia' ? 'in-r' : 'in-u');
+      app.article = it;
       paintBar();
       return;
     }
@@ -146,6 +173,13 @@ async function route() {
     return;
   }
 
+  if (head === 'today') {
+    app.mode = 'today';
+    closeLayer();
+    await renderBase();
+    paintBar();
+    return;
+  }
   if (head === 'manner' || head === 'study') {
     app.date[head] = isDate(p[1]) ? p[1] : null;
     app.mode = head;
@@ -173,9 +207,9 @@ async function route() {
     return;
   }
 
-  // 何も指定がない: 前に見ていた方(雑学かニュース)の最新
-  history.replaceState(history.state, '', '#/' + app.mode);
-  app.date[app.mode] = null;
+  // 何も指定がない: 今日
+  app.mode = 'today';
+  history.replaceState(history.state, '', '#/today');
   closeLayer();
   await renderBase();
   paintBar();
@@ -197,7 +231,7 @@ async function boot() {
   viewEl.append(h('div', { class: 'boot' }, h('div', { class: 'spin' }), '読み込んでいます…'));
   await store.init();
   store.on('content', refreshBase);
-  store.on('state', debounce(refreshBase, 200));
+  store.on('state', debounce(() => refreshBase('state'), 200));
   setRouter(route);
   if (!store.latest('trivia') && !store.latest('news') && !store.latest('manner') && !store.latest('study')) {
     // はじめて開いた端末: 最新の1日分だけ先に取ってすぐ出す(残りは裏で取り込む)
@@ -205,9 +239,81 @@ async function boot() {
   }
   await route();
   refresh(true);
+  followListening();
+  keys();
+  swipes();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(false); });
   window.addEventListener('focus', () => refresh(false));
   window.addEventListener('online', () => refresh(true));
   setInterval(() => { if (document.visibilityState === 'visible') refresh(false); }, 10 * 60 * 1000);
 }
 boot();
+
+/* ---------- 聞いている記事に画面もついていく ---------- */
+// 記事を開いたまま聞いていて、次の記事へ進んだら、開いている記事も次へ替える(読みながら聞ける)
+function followListening() {
+  let prev = currentKey();
+  onListen(() => {
+    const now = currentKey();
+    if (now === prev) return;
+    const was = prev;
+    prev = now;
+    const a = app.article;
+    if (!now || !was || !a || !isPlaying() || !hasLayer()) return;
+    if (a.kind + ':' + a.date + ':' + a.n !== was) return;
+    if (document.querySelector('.sheet-wrap')) return; // 質問などのシートを開いている間は替えない
+    const [k, d, n] = now.split(':');
+    replace('#/' + k + '/' + d + '/' + n);
+  });
+}
+
+/* ---------- 記事の前後(キーボード・スワイプ) ---------- */
+function stepArticle(dir) {
+  const a = app.article;
+  if (!a || !hasLayer()) return false;
+  const items = store.itemsOf(a.kind, a.date);
+  const i = items.indexOf(a);
+  const nx = items[i + dir];
+  if (!nx) { toast(dir > 0 ? 'この日の最後の記事です' : 'この日の最初の記事です'); return true; }
+  replace('#/' + nx.kind + '/' + nx.date + '/' + nx.n);
+  return true;
+}
+function keys() {
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.key === 'Escape') {
+      if (document.querySelector('.sheet-wrap')) { closeSheet(); e.preventDefault(); return; }
+      if (hasLayer()) { const x = currentLayer().querySelector('.xbtn'); if (x) { x.click(); e.preventDefault(); } }
+      return;
+    }
+    if (document.querySelector('.sheet-wrap')) return;
+    if (e.key === ' ' && currentKey()) { e.preventDefault(); togglePlay(); return; }
+    if (e.key === 'ArrowRight' || e.key === 'j') { if (stepArticle(1)) e.preventDefault(); return; }
+    if (e.key === 'ArrowLeft' || e.key === 'k') { if (stepArticle(-1)) e.preventDefault(); return; }
+    if (e.key === '/') { e.preventDefault(); presetSearch('all'); go('#/search'); return; }
+    const n = '12345'.indexOf(e.key);
+    if (n >= 0 && !hasLayer()) { replace('#/' + MODES[n]); window.scrollTo(0, 0); }
+  });
+}
+// 記事の上で左右にはらうと、同じ日の次・前の記事へ(端からのはらいは iPhone の「戻る」に任せる)
+function swipes() {
+  let sx = 0, sy = 0, st = 0, on = false;
+  const layers = document.getElementById('layers');
+  layers.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || !app.article) { on = false; return; }
+    const t = e.touches[0];
+    on = t.clientX > 28 && t.clientX < window.innerWidth - 28;
+    sx = t.clientX; sy = t.clientY; st = Date.now();
+  }, { passive: true });
+  layers.addEventListener('touchend', (e) => {
+    if (!on) return;
+    on = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - st > 600 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+    if (window.getSelection && String(window.getSelection())) return;
+    stepArticle(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}

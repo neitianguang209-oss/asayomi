@@ -90,7 +90,7 @@ function renderShelf(root, kind, want) {
   }
   // 今日の分(いちばん新しい日)と、聞くボタン
   if (last) {
-    wrap.append(resumeBanner(), dayStrip(kind, last));
+    wrap.append(dayStrip(kind, last));
     if (last !== store.latest(kind)) wrap.append(h('div', { class: 'notice' }, h('span', null, mdDate(last) + 'の分を表示しています。'), h('button', { type: 'button', onclick: () => go('#/' + kind) }, '最新へ')));
     wrap.append(h('div', { class: 'lgrp tvl' }, listenCard(kind, last)));
     const today = h('div', { class: 'mlist' }, h('div', { class: 'mh' }, (last === todayJST() ? '今日の' : mdDate(last) + 'の') + conf.name));

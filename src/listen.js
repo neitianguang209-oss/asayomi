@@ -629,6 +629,28 @@ export function listen(kind, date, n, at) {
   if (!key) { const first = all.find(unreadEntry); if (!first) { play(all, all[0].key, 0); return; } key = first.key; at = loadPos().map[key]; }
   play(onward(all, key), key, at);
 }
+// 今日の分(ニュース → 雑学 → マナー → 学問 をぜんぶ)。「今日」の画面の大きなボタン用
+export function todayFlow() {
+  const all = entriesOf(groupsFor('news', newestDay(), true));
+  const left = all.filter(unreadEntry);
+  const list = left.length ? onward(all, left[0].key) : all;
+  const target = left.length ? left : all;
+  const ready = target.filter((e) => P.avail.has(e.key));
+  const sec = ready.reduce((n, e) => n + (P.durs.get(e.key) || 0), 0);
+  return { all, left, list, ready: ready.length, total: target.length, mins: ready.length === target.length && sec ? Math.max(1, Math.round(sec / 60 / speed())) : 0,
+    mine: P.sig === sigOf(list), progress: P.progress, error: P.error, needKey: P.ready === false };
+}
+// startKey を渡すと、今日の流れのその記事から(そこより先はまだの記事だけ)
+export function listenToday(startKey) {
+  const f = todayFlow();
+  if (!f.all.length) { toast('聞ける記事がありません'); return; }
+  if (startKey) { play(onward(f.all, startKey), startKey, loadPos().map[startKey] || 0); return; }
+  const first = f.left[0] || f.all[0];
+  play(f.list, first.key, f.left.length ? loadPos().map[first.key] : 0);
+}
+export function prepareToday() { const f = todayFlow(); prepare(f.list, true); }
+export const posOf = (it) => loadPos().map[keyOf(it.kind, it.date, it.n)] || 0;
+export function isPlaying() { return playingNow(); }
 // 決まった並び list の key の記事から流す(ボタンを押したその場で呼ぶこと)
 export function play(list, key, at) {
   const a = audio();
@@ -974,7 +996,7 @@ export function listenCard(kind, date) {
   return h('div', { class: 'lwrap' }, card, h('div', { class: 'lchips' }, again, chip));
 }
 // どの一覧の上にも出す「続きから」。聞きかけの記事があればその位置から、聞き終えていれば次のまだの記事から
-export function resumeBanner() {
+export function resumeBanner(skip) {
   const box = h('div', { class: 'rbn', hidden: true });
   const target = () => {
     const { last } = loadPos();
@@ -990,7 +1012,8 @@ export function resumeBanner() {
     return { kind: next.kind, date: next.date, n: next.n, at: loadPos().map[next.key] || 0, dur: P.durs.get(next.key) || 0, last, next: true };
   };
   const paintBanner = () => {
-    const r = playingNow() ? null : target();
+    let r = playingNow() ? null : target();
+    if (r && skip && skip(keyOf(r.kind, r.date, r.n))) r = null;
     if (!r) { box.hidden = true; return; }
     const it = store.item(r.kind, r.date, r.n);
     const items = store.itemsOf(r.kind, r.date);

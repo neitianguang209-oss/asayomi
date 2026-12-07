@@ -5,7 +5,7 @@ import { h, clear, jDate, todayJST, stripMarkup } from './util.js';
 import * as store from './store.js';
 import { icon } from './art.js';
 import { go, back } from './nav.js';
-import { xButton } from './ui.js';
+import { xButton, toast } from './ui.js';
 import { play, onListen, listenMark, currentKey } from './listen.js';
 
 const ORDER = ['news', 'trivia', 'manner', 'study'];
@@ -33,13 +33,21 @@ export function unreadPage() {
       play(list.slice(i, i + MAX).map(entry), keyOf(it), 0);
     } }, icon('play', 18)));
 
+  // まとめて既読に(読まないと決めた分を片づける)。トーストの間は取り消せる
+  const markAll = (list, what) => {
+    const done = store.markReadMany(list);
+    if (!done.length) return;
+    toast(what + done.length + '本を既読にしました', () => store.unmarkRead(done));
+  };
   const days = (box, items, list) => {
     let date = '';
     for (const it of items) {
       if (it.date !== date) {
         date = it.date;
-        const n = items.filter((x) => x.date === date).length;
-        box.append(h('div', { class: 'ul-d' }, h('b', null, (date === todayJST() ? '今日 ' : '') + jDate(date)), h('small', null, n + '本')));
+        const day = items.filter((x) => x.date === date);
+        const d0 = date;
+        box.append(h('div', { class: 'ul-d' }, h('b', null, (date === todayJST() ? '今日 ' : '') + jDate(date)), h('small', null, day.length + '本'),
+          h('button', { class: 'ul-mk', type: 'button', onclick: () => markAll(day, jDate(d0) + 'の') }, 'ぜんぶ既読に')));
       }
       box.append(row(it, list));
     }
@@ -82,6 +90,7 @@ export function unreadPage() {
       t.addEventListener('click', () => { view.old = !view.old; fill(); });
       body.append(t);
       if (view.old) {
+        body.append(h('button', { class: 'morebtn', type: 'button', onclick: () => markAll(old, '1週間より前の未読') }, '1週間より前の未読' + old.length + '本をぜんぶ既読にする'));
         body.append(h('p', { class: 'sd sm' }, '前の分は声を置いていないので、▶を押すとその場で作ります(1日に作れる本数に限りがあります)。'));
         // 声を作る回数に限りがあるので、前の分は1本ずつ
         const box = h('div');
@@ -97,5 +106,7 @@ export function unreadPage() {
 
   fill();
   const off = onListen(() => { if (!page.isConnected) { off(); return; } fill(); });
+  const onState = () => { if (!page.isConnected) { store.off('state', onState); return; } fill(); };
+  store.on('state', onState);
   return page;
 }

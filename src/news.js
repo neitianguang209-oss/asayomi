@@ -6,7 +6,7 @@ import * as store from './store.js';
 import { illust, icon, colorOf } from './art.js';
 import { go, replace, back } from './nav.js';
 import { dayNotice, reviewNudge, dayNav, xButton, crossButton, dayStrip } from './ui.js';
-import { actionBar } from './actions.js';
+import { actionBar, saveToggle } from './actions.js';
 import { openTermSheet, attachLookup } from './lookup.js';
 import { openCalendar } from './me.js';
 import { listenCard, listenButton, askLog, resumeBanner, listenMark } from './listen.js';
@@ -65,7 +65,7 @@ export function renderNews(root, date) {
   const wrap = h('div', { class: 'wrap' });
   if (!date) {
     root.append(wrap);
-    wrap.append(h('div', { class: 'boot' }, h('b', null, 'まだニュースが届いていません'), '毎朝7時ごろに8本届きます。'));
+    wrap.append(h('div', { class: 'boot' }, h('b', null, 'まだニュースが届いていません'), '毎朝6時ごろに5本届きます。'));
     return;
   }
   const day = store.dayOf('news', date) || {};
@@ -107,7 +107,7 @@ export function renderNews(root, date) {
     if (v === 'flow') { fillFlow(feed); return; }
     if (v === 'terms') { fillTerms(feed); return; }
     if (v === 'top') {
-      feed.append(resumeBanner(), dayStrip('news', date));
+      feed.append(dayStrip('news', date));
       const notice = dayNotice('news', date);
       if (notice) feed.append(notice);
       feed.append(h('div', { class: 'lgrp' }, listenCard('news', date)));
@@ -353,6 +353,6 @@ export function newsArticle(it) {
 
   const pill = h('div', { class: 'apill' }, h('b', null, String(it.n).padStart(2, '0')), '　' + catName(d) + (d.role ? '・' + d.role : ''));
   return h('div', { class: 'nw' },
-    h('div', { class: 'abar' }, pill, xButton(() => back('#/news/' + it.date), '記事を閉じる')),
-    ain);
+    h('div', { class: 'abar' }, pill, saveToggle(it), xButton(() => back('#/news/' + it.date), '記事を閉じる')),
+    ain, h('p', { class: 'swipehint' }, '左右にはらう(パソコンは ← →)と前後の記事へ'));
 }

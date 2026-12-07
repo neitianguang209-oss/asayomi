@@ -5,7 +5,7 @@ import * as store from './store.js';
 import { illust, icon, colorOf } from './art.js';
 import { go, replace, back } from './nav.js';
 import { dayNotice, reviewNudge, dayNav, readMark, xButton, toast, crossButton, dayStrip } from './ui.js';
-import { actionBar } from './actions.js';
+import { actionBar, saveToggle } from './actions.js';
 import { openCalendar } from './me.js';
 import { listenCard, listenButton, askLog, resumeBanner, listenMark } from './listen.js';
 
@@ -37,7 +37,7 @@ export function renderTrivia(root, date) {
   const wrap = h('div', { class: 'wrap' });
   root.append(wrap);
   if (!date) {
-    wrap.append(h('div', { class: 'boot' }, h('b', null, 'まだ雑学が届いていません'), '毎朝7時ごろに5本届きます。'));
+    wrap.append(h('div', { class: 'boot' }, h('b', null, 'まだ雑学が届いていません'), '毎朝6時ごろに5本届きます。'));
     return;
   }
   const day = store.dayOf('trivia', date) || {};
@@ -56,7 +56,7 @@ export function renderTrivia(root, date) {
   if (read) greet.append(h('span', null, read >= items.length ? '✓ ' + items.length + '本ぜんぶ読みました' : items.length + '本中 ' + read + '本 読みました'));
   wrap.append(greet);
 
-  wrap.append(resumeBanner(), dayStrip('trivia', date));
+  wrap.append(dayStrip('trivia', date));
   const notice = dayNotice('trivia', date);
   if (notice) wrap.append(notice);
   wrap.append(h('div', { class: 'lgrp tvl' }, listenCard('trivia', date)));
@@ -238,6 +238,6 @@ export function triviaArticle(it) {
   const crumb = (isLatest ? '今日の' + name + ' ' : jDate(it.date) + 'の' + name + ' ') + it.n + '/' + items.length + (d.keyword ? '　' + d.keyword : '');
   return h('div', { class: 'tv' },
     h('div', { class: 'wrap' },
-      h('div', { class: 'abar' }, h('div', { class: 'crumb' }, crumb), xButton(() => back(K === 'manner' || K === 'study' ? '#/' + K : '#/trivia/' + it.date), '一覧に戻る')),
-      art));
+      h('div', { class: 'abar' }, h('div', { class: 'crumb' }, crumb), saveToggle(it), xButton(() => back(K === 'manner' || K === 'study' ? '#/' + K : '#/trivia/' + it.date), '一覧に戻る')),
+      art, h('p', { class: 'swipehint' }, '左右にはらう(パソコンは ← →)と前後の記事へ')));
 }

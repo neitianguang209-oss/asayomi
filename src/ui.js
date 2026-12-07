@@ -52,12 +52,14 @@ export function closeSheet() {
 
 /* ---------- トースト ---------- */
 let toastTimer = 0;
-export function toast(msg) {
+// undo を渡すと「取り消す」ボタンつきで少し長く出す
+export function toast(msg, undo) {
   const t = document.getElementById('toast');
   t.textContent = msg;
+  if (undo) t.append(h('button', { type: 'button', class: 'tundo', onclick: () => { undo(); t.classList.remove('show'); } }, '取り消す'));
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => t.classList.remove('show'), undo ? 6000 : 2400);
 }
 
 export function xButton(onclick, label) {
@@ -81,11 +83,11 @@ export function dayNotice(kind, date) {
       const changed = await store.pull();
       if (!changed) { toast(store.S.status === 'idle' ? 'まだ届いていません' : '通信できませんでした'); btn.disabled = false; btn.textContent = '確かめる'; }
     });
-    // 朝7時すぎまでは「まだ来ない」のがふつうなので、そう書く
+    // 朝6時すぎまでは「まだ来ない」のがふつうなので、そう書く
     const jst = new Date(Date.now() + 9 * 3600 * 1000);
-    const early = jst.getUTCHours() * 60 + jst.getUTCMinutes() < 7 * 60 + 20;
+    const early = jst.getUTCHours() * 60 + jst.getUTCMinutes() < 6 * 60 + 30;
     const text = early
-      ? '今日（' + mdDate(today) + '）の分は朝7時ごろに届きます。それまで ' + mdDate(date) + ' の分を出しています。'
+      ? '今日（' + mdDate(today) + '）の分は朝6時ごろに届きます。それまで ' + mdDate(date) + ' の分を出しています。'
       : '今日（' + mdDate(today) + '）の分はまだ届いていません。届くまで ' + mdDate(date) + ' の分を出しています。';
     return h('div', { class: 'notice' }, h('span', null, text), btn);
   }
@@ -154,14 +156,6 @@ export function dayStrip(kind, curDate) {
     row.append(b);
   }
   wrap.append(row);
-  // まだ読んでいない・聞いていない分(全部の種類。声が残っている直近の日)
-  const counts = Object.keys(KIND_NAME).map((k) => [k, store.unreadRecent(k).length]).filter((x) => x[1]);
-  const total = counts.reduce((n, x) => n + x[1], 0);
-  wrap.append(h('button', { class: 'ubox' + (total ? '' : ' ok'), type: 'button', onclick: () => go('#/unread') },
-    h('span', { class: 'un' }, total ? String(total) : '✓'),
-    h('span', { class: 'ut' }, h('b', null, total ? '未読リスト' : '未読はありません'),
-      h('small', null, total ? counts.map(([k, n]) => KIND_NAME[k] + n).join('・') : 'ここ1週間の分はぜんぶ読みました')),
-    h('span', { class: 'ug' }, total ? '見る・聞く ›' : '›')));
   // いま帯の中で見えている日が右端に隠れないように
   setTimeout(() => { const c = row.querySelector('.cur'); if (c) row.scrollLeft = Math.max(0, c.offsetLeft - 60); }, 0);
   return wrap;

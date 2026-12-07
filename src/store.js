@@ -495,14 +495,18 @@ export function streak() {
 }
 
 export function isRead(it) { return st.has(rid('read', it)); }
-export function markRead(it) {
+export function markRead(it, quiet) {
   const id = rid('read', it);
   if (st.has(id)) return false;
-  st.set(id, { at: new Date().toISOString() });
+  st.set(id, quiet ? { at: new Date().toISOString(), skip: true } : { at: new Date().toISOString() });
+  if (quiet) return true; // まとめて既読にしただけ: 連続記録や復習には数えない
   bump('r');
   if (it.kind !== 'news' && pref().autoReview) addCard(cardIdOf(it));
   return true;
 }
+// まとめて既読に(未読リストの「ぜんぶ既読に」)。戻せるよう、既読にした分を返す
+export function markReadMany(list) { return list.filter((it) => markRead(it, true)); }
+export function unmarkRead(list) { for (const it of list) { const v = st.get(rid('read', it)); if (v && v.skip) st.del(rid('read', it)); } }
 // 未読(読んでも聞いてもいない)。取り込んだ昔の雑学(legacy)は数えない
 export function isUnread(it) { return !isRead(it) && !(it.data && it.data.legacy); }
 // サーバーに声を置いておく日数(8日)の中のはじめの日

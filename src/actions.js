@@ -91,6 +91,27 @@ function openTodoSheet(it, onDone) {
   });
 }
 
+/* ---------- 記事の上のバーの保存(しおり)ボタン ---------- */
+export function saveToggle(it) {
+  const b = h('button', { class: 'absave', type: 'button' });
+  const paint = () => {
+    const on = store.isSaved(it);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-label', on ? '保存をやめる' : '保存する');
+    b.title = on ? '保存済み(押すとやめる)' : 'あとで読み返すために保存';
+    b.replaceChildren(icon('save', 18));
+  };
+  paint();
+  b.addEventListener('click', () => {
+    const on = store.toggleSave(it);
+    paint();
+    document.querySelectorAll('.actions .ghost[aria-pressed]').forEach((x) => { x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); x.replaceChildren(icon('save', 17), on ? '保存済み' : '保存'); });
+    toast(on ? '保存しました（さがす → 保存 で見られます）' : '保存をやめました');
+  });
+  return b;
+}
+
 /* ---------- 記事の下のボタン一式 ---------- */
 export function actionBar(it) {
   const box = h('div', { class: 'actions' });

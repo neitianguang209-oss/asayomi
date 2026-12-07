@@ -84,8 +84,9 @@ export function mePage() {
 
     const cs = store.cardStats();
     const t = (num, unit, label) => h('div', { class: 'stat' }, h('b', null, String(num), h('small', null, unit)), h('span', null, label));
-    wrap.append(h('div', { class: 'stats' },
-      t(store.st.count('read:t:'), '本', '読んだ雑学'), t(store.st.count('read:n:'), '本', '読んだニュース'), t(cs.mastered, '個', '覚えた')));
+    wrap.append(h('div', { class: 'stats s4' },
+      t(store.st.count('read:n:'), '本', 'ニュース'), t(store.st.count('read:t:'), '本', '雑学'),
+      t(store.st.count('read:m:'), '本', 'マナー'), t(store.st.count('read:s:'), '本', '学問')));
 
     // 復習カードの段階
     const max = Math.max(1, ...cs.boxes);
@@ -121,7 +122,7 @@ export function mePage() {
       if (v.lastError) t += '　最後のエラー ' + new Date(v.lastError.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '(' + v.lastError.where + ')';
       vSmall.textContent = t;
     });
-    wrap.append(h('div', { class: 'sr-h' }, h('span', null, 'ニュースと雑学の読み上げ')), h('div', { class: 'me-sec' }, vRow));
+    wrap.append(h('div', { class: 'sr-h' }, h('span', null, '読み上げ(Gemini)')), h('div', { class: 'me-sec' }, vRow));
 
     // データ
     const S = store.S;
@@ -166,8 +167,9 @@ export function mePage() {
 
     wrap.append(h('div', { class: 'me-foot' },
       'あさよみ v' + VERSION, h('br'),
-      '記事 ' + store.S.items.size + '本 ／ 雑学 ' + store.dates('trivia').length + '日分・ニュース ' + store.dates('news').length + '日分', h('br'),
-      '毎朝7時ごろ、Claude が雑学5本とニュース8本を届けます'));
+      '記事 ' + store.S.items.size + '本 ／ ニュース ' + store.dates('news').length + '日分・雑学 ' + store.dates('trivia').length + '日分', h('br'),
+      '毎朝6時ごろ、Claude がニュース・雑学・マナー・学問を5本ずつ届けます', h('br'),
+      'キー操作(パソコン): 1〜5 タブ切りかえ ／ ← → 前後の記事 ／ スペース 再生・停止 ／ / さがす ／ Esc 閉じる'));
   };
   paint();
   // 開いている間に裏で取り込みや同期が進んだら、数字を新しくする(閉じたら聞くのをやめる)
