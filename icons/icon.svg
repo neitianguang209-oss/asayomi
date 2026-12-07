@@ -13,14 +13,20 @@
   <rect width="1024" height="1024" fill="#faf7f1"/>
   <g stroke-linecap="round" stroke-linejoin="round" transform="translate(512 512) scale(.86) translate(-512 -512)">
     <g filter="url(#wob)"><g>
-      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><circle cx="512" cy="420" r="170"/></g>
-      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><rect x="232" y="430" width="560" height="360" rx="80"/></g>
-      <g fill="none" stroke="#7b706a" stroke-width="20"><path d="M320 545H704 M320 625H704 M320 705H560"/></g>
+      <g fill="none" stroke="#7b706a" stroke-width="20"><path d="M370 690 L326 772 M654 690 L698 772"/></g>
+      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><rect x="250" y="270" width="524" height="420" rx="72"/></g>
+      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><rect x="302" y="320" width="420" height="260" rx="42"/></g>
+      <g fill="none" stroke="#7b706a" stroke-width="20"><path d="M370 490 V410 L420 490 V410 M452 410 V490 H492 M452 410 H492 M452 450 H486 M512 410 L532 490 L552 440 L572 490 L592 410 M652 420 Q644 408 624 410 Q602 412 602 430 Q602 448 627 450 Q652 452 652 472 Q652 492 626 491 Q606 490 598 478" stroke-width="18"/></g>
+      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><circle cx="318" cy="638" r="18"/></g>
+      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><rect x="250" y="772" width="524" height="40" rx="20"/></g>
     </g></g>
     <g filter="url(#wob2)" opacity=".35" style="mix-blend-mode:multiply"><g>
-      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><circle cx="512" cy="420" r="170"/></g>
-      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><rect x="232" y="430" width="560" height="360" rx="80"/></g>
-      <g fill="none" stroke="#7b706a" stroke-width="20"><path d="M320 545H704 M320 625H704 M320 705H560"/></g>
+      <g fill="none" stroke="#7b706a" stroke-width="20"><path d="M370 690 L326 772 M654 690 L698 772"/></g>
+      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><rect x="250" y="270" width="524" height="420" rx="72"/></g>
+      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><rect x="302" y="320" width="420" height="260" rx="42"/></g>
+      <g fill="none" stroke="#7b706a" stroke-width="20"><path d="M370 490 V410 L420 490 V410 M452 410 V490 H492 M452 410 H492 M452 450 H486 M512 410 L532 490 L552 440 L572 490 L592 410 M652 420 Q644 408 624 410 Q602 412 602 430 Q602 448 627 450 Q652 452 652 472 Q652 492 626 491 Q606 490 598 478" stroke-width="18"/></g>
+      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><circle cx="318" cy="638" r="18"/></g>
+      <g fill="#faf7f1" stroke="#7b706a" stroke-width="26"><rect x="250" y="772" width="524" height="40" rx="20"/></g>
     </g></g>
   </g>
 </svg>
