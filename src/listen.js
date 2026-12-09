@@ -9,7 +9,7 @@
 //  - 質問は声(音声入力)か文字で。答えは画面に出して読み上げ、読み終えたら続きから流す。
 import { h, clear, stripMarkup, stableUuid } from './util.js';
 import { SB_URL, MEMO_TAG } from './config.js';
-import { memoOf } from './actions.js';
+import { memoOf, openMemoSheet } from './actions.js';
 import * as store from './store.js';
 import { icon } from './art.js';
 import { openSheet, toast } from './ui.js';
@@ -209,8 +209,13 @@ function tick() {
     if (isFinite(a.duration) && a.currentTime < a.duration - 0.3) { a.currentTime = a.duration - 0.1; return; }
   }
   if (pos.key !== P.cur) { P.cur = pos.key; setMeta(); changed(); }
-  // 届いたのにまだつないでいない記事がある: 今の分が残り少なくなったらつなぐ(聞いている最中に何度も読み込み直さない)
-  if (P.dirty && (!isFinite(a.duration) || a.duration - a.currentTime < 90)) rebuild();
+  // 届いたのにまだつないでいない記事がある: 今の記事が終わる直前(記事の切れ目)でつなぐ。文の途中では読み込み直さない
+  if (P.dirty && !a.paused && pos.dur - pos.at < 0.8 * (a.playbackRate || 1) + 0.3) {
+    heard(pos);
+    P.jump = pos.key;
+    rebuild();
+    return;
+  }
   remember(false);
   beat(false);
   paintTime(pos);
@@ -328,14 +333,30 @@ async function loadBridges() {
 }
 // 聞いている最中は、届いた分をすぐにはつながない(つなぐたびに読み込み直すので)。
 // 再生していない・待っている・今の分が残り少ない、のどれかのときだけつなぐ。あとは tick が残り90秒でつなぐ
+// 再生中につなぎ直すと読み込み直しで音が切れる(最初の再生で途切れていた原因)。そこで:
+//  - 押した直後(声を待っている間)は、少しだけ待って先の数本がそろってから1回でつなぐ(gather)
+//  - 読み込み直しの途中は重ねてつながない(何度も頭から読み込み直して音が飛ぶ)
+//  - 聞いている最中は、記事の切れ目(今の記事が終わる直前)まで待ってからつなぐ(tick)
 function soft() {
   const a = P.audio;
   const loaded = a && a.src.startsWith('blob:');
-  if (!loaded || a.paused || P.waitAfter || (P.pending && P.pending.wait)) { rebuild(); return; }
-  if (!isFinite(a.duration) || a.duration - a.currentTime < 90) rebuild(); else P.dirty = true;
+  if (P.pending && P.pending.wait) { gather(); return; }
+  if (loaded && P.pending) { P.dirty = true; return; }
+  if (!loaded || a.paused || P.waitAfter) { rebuild(); return; }
+  P.dirty = true;
+}
+function gather() {
+  const k = P.pending.key;
+  if (!P.parts.has(k)) return;
+  const i = Math.max(0, P.list.findIndex((e) => e.key === k));
+  const ahead = P.list.slice(i, i + 4).filter((e) => P.avail.has(e.key) || e.key === k);
+  if (ahead.every((e) => P.parts.has(e.key)) || !P.prep) { clearTimeout(P.gt); P.gt = 0; rebuild(); return; }
+  if (!P.gt) P.gt = setTimeout(() => { P.gt = 0; if (P.pending && P.pending.wait) rebuild(); }, 2500);
 }
 function rebuild() {
   P.dirty = false;
+  const jump = P.jump;
+  P.jump = null;
   // 流す順に並べる。まだ届くかもしれない記事(用意の途中)の先はつながない: 抜けたまま次の種類へ飛ぶと、
   // 飛ばした記事が「もう通り過ぎた所」に入ってしまい、最後まで流れなくなる
   const anchor = (P.pending && P.pending.key) || P.cur;
@@ -384,7 +405,13 @@ function rebuild() {
     // 押した記事の声ができるのを待っていた
     if (segs.some((s) => s.key === P.pending.key)) { P.pending.wait = false; a.src = P.url; }
   } else if (loaded) {
-    P.pending = pos ? { key: pos.key, at: pos.at, play: playing } : null;
+    let to = pos;
+    // 記事の切れ目でつなぎ直した: 次の記事の頭から(種類が変わるなら切りかえの一言から)
+    if (pos && jump === pos.key) {
+      const nx = segs[segs.findIndex((s) => s.key === pos.key) + 1];
+      if (nx) to = { key: nx.key, at: -nx.pre };
+    }
+    P.pending = to ? { key: to.key, at: to.at, play: playing } : null;
     a.src = P.url;
   }
   if (old) setTimeout(() => URL.revokeObjectURL(old), 4000);
@@ -496,6 +523,7 @@ function setFlow(list) {
   P.error = ''; P.progress = ''; P.stopped = false; P.waitAfter = null; P.pending = null; P.make = false; P.ended = false;
   P.closeKey = closingKeyOf(list);
   P.cur = list.length ? list[0].key : null;
+  P.jump = null; clearTimeout(P.gt); P.gt = 0;
 }
 
 export function prepare(list, make) {
@@ -546,15 +574,20 @@ async function runPrepare(sig) {
     // 聞きはじめた記事から順に(途中の記事から聞くとき、その前の記事を待たなくていいように)
     const from = Math.max(0, P.list.findIndex((e) => e.key === ((P.pending && P.pending.key) || P.cur)));
     const order = P.list.slice(from).concat(P.list.slice(0, from));
-    for (const e of order) {
-      const x = byKey.get(e.key);
-      if (x && x.url && !P.parts.has(e.key) && (P.make || firsts.has(e.key))) {
+    // 3本ずつ同時に取る(1本ずつだと、聞きはじめに先の記事が間に合わず、つなぎ直しが増える)
+    const want = order.filter((e) => { const x = byKey.get(e.key); return x && x.url && !P.parts.has(e.key) && (P.make || firsts.has(e.key)); });
+    let next = 0;
+    const worker = async () => {
+      while (next < want.length && alive()) {
+        const e = want[next++];
+        const x = byKey.get(e.key);
         try { P.parts.set(e.key, { buf: await fetchMp3(x.url), dur: x.dur }); if (alive()) soft(); } catch (err) { /* 次の回で取り直す */ }
       }
-      if (!alive()) return;
-    }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (!alive()) return;
     const missing = order.filter((e) => !P.parts.has(e.key));
-    if (!missing.length) { P.progress = ''; rebuild(); sweepCache(); return; }
+    if (!missing.length) { P.progress = ''; soft(); sweepCache(); return; }
     if (!P.ready || P.stopped || !P.make) return;
     let waiting = false;
     for (const e of missing) {
@@ -718,6 +751,7 @@ function buildBar() {
     h('div', { class: 'pl-prog' }, el.fill),
     h('div', { class: 'pl-top' },
       h('button', { class: 'pl-t', type: 'button', onclick: () => { const e = entryOf(P.cur); if (e) go('#/' + e.kind + '/' + e.date + '/' + e.n); } }, el.num, h('span', { class: 'pl-tx' }, el.title, el.sub)),
+      h('button', { class: 'pl-memo', type: 'button', 'aria-label': 'いま聞いている所を思考メモに書く', onclick: memoNow }, icon('memo', 16), 'メモ'),
       h('button', { class: 'pl-x', type: 'button', 'aria-label': 'プレーヤーを閉じる', onclick: hideBar }, icon('x', 16))),
     h('div', { class: 'pl-ctl' },
       btn('', '前の記事', 'prev', () => skip(-1)),
@@ -728,6 +762,16 @@ function buildBar() {
       el.speed,
       h('button', { class: 'pl-ask', type: 'button', onclick: () => openAsk() }, icon('ask', 20), '質問')));
   document.body.append(P.bar);
+}
+// いま聞いている記事と、そのあたりの段落を思考メモへ(止めずに書ける。ロック画面から別のアプリを開かなくてよい)
+function memoNow() {
+  const it = itemOfKey(P.cur);
+  if (!it) { toast('聞いている記事がありません'); return; }
+  const a = P.audio;
+  const pos = a && a.src.startsWith('blob:') ? where() : null;
+  const at = pos && pos.key === P.cur ? Math.max(0, pos.at) : 0;
+  const para = pos && pos.dur ? nearText(it, Math.min(1, at / pos.dur)) : '';
+  openMemoSheet({ it, quote: para, quoteLabel: para ? '聞いていた所(' + fmt(at) + 'ごろ)' : '' });
 }
 function paint() {
   if (!P.bar) return;

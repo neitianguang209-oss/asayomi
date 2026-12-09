@@ -1,6 +1,6 @@
 // 記事の下のボタン: 思考メモに送る・保存・ToDoに入れる・復習に入れる。(用語のシートは lookup.js)
-import { h, stableUuid, todayJST, mdDate } from './util.js';
-import { APP_URL, MEMO_TAG } from './config.js';
+import { h, stableUuid, todayJST, mdDate, stripMarkup } from './util.js';
+import { APP_URL, MEMO_TAG, MEMO_TAGS } from './config.js';
 import * as store from './store.js';
 import { icon } from './art.js';
 import { openSheet, toast } from './ui.js';
@@ -10,14 +10,26 @@ export function linkOf(it) {
 }
 
 /* ---------- 思考メモ ----------
-   思考メモ本体と同じ入口(shikou_memo_sync)を通す。IDは記事ごとに固定なので、2回送っても増えない。 */
-export async function sendMemo(seed, body) {
+   思考メモ本体と同じ入口(shikou_memo_sync)を通す。要約だけを送るときのIDは記事ごとに固定なので、2回送っても増えない。
+   opt.source: 思考メモの「どこから」({ kind: 'asayomi', sub: 'ニュース', name: 題, url })。opt.tagIds: タグ */
+const NAME = { news: 'ニュース', trivia: '雑学', manner: 'マナー', study: '学問' };
+export function sourceOfItem(it) {
+  return { kind: 'asayomi', app: 'asayomi', sub: NAME[it.kind] || '', name: stripMarkup(it.data.title || ''), url: linkOf(it) };
+}
+function newUuid() {
+  try { if (crypto.randomUUID) return crypto.randomUUID(); } catch (e) { /* 古い端末 */ }
+  return stableUuid('r-' + Date.now() + '-' + Math.random());
+}
+export async function sendMemo(seed, body, opt) {
+  const o = opt || {};
   const now = new Date().toISOString();
-  const id = stableUuid(seed);
+  const id = seed ? stableUuid(seed) : newUuid();
+  const data = { id, body, tagIds: o.tagIds && o.tagIds.length ? o.tagIds : [MEMO_TAG], dateKey: todayJST(), createdAt: now, updatedAt: now };
+  if (o.source) data.source = o.source;
   const res = await store.rpcPass('shikou_memo_sync', {
     p_changes: [{
       id, kind: 'note', deleted: false, updatedAt: now,
-      data: { id, body, tagIds: [MEMO_TAG], dateKey: todayJST(), createdAt: now, updatedAt: now },
+      data,
     }],
     p_since: null,
     p_device: 'asayomi',
@@ -35,6 +47,77 @@ export function memoOf(it) {
   const line = d.gist || (d.title + '\n' + store.briefOf(it));
   return { seed: 'news-' + it.date + '-' + it.n, body: line + '\n\n詳しく：' + linkOf(it) };
 }
+/* ---------- 思考メモに書くシート ----------
+   記事の下・再生バー・言葉のシート・選んだ文から開く。ひとこと(空でもよい)と、気になった言葉や文(引用)、
+   要約とリンクを添えて、思考メモへそのまま入れる(思考メモのアプリを開かなくてよい)。
+   o.it: 記事(無ければ用語だけ) / o.quote: 気になった言葉・文 / o.quoteLabel: 引用の見出し / o.note: 添える説明(用語の意味など)
+   o.seed: 何も書かずに送るときの固定ID(同じものを2回送っても増えない) / o.source: 記事が無いときの「どこから」 / o.onSent */
+export function openMemoSheet(o) {
+  const it = o.it || null;
+  const tags = new Set([MEMO_TAG]);
+  openSheet((sheet, close) => {
+    const src = it ? sourceOfItem(it) : o.source;
+    const where = src ? 'あさよみ ' + (src.sub ? src.sub + '・' : '') + (src.name || '') : 'あさよみ';
+    const ta = h('textarea', { rows: '3', 'aria-label': '思ったこと', placeholder: 'ひとこと(思ったこと・あとで調べたいこと)。空のままでも送れます' });
+    const quote = o.quote ? stripMarkup(String(o.quote)).trim() : '';
+    let withSum = !!it;
+    const sumBox = it ? h('label', { class: 'mm-sum' }) : null;
+    const paintSum = () => {
+      if (!sumBox) return;
+      const cb = h('input', { type: 'checkbox' });
+      cb.checked = withSum;
+      cb.addEventListener('change', () => { withSum = cb.checked; });
+      sumBox.replaceChildren(cb, h('span', null, '記事の要約とリンクも添える'));
+    };
+    paintSum();
+    const chips = MEMO_TAGS.map((t) => {
+      const c = h('button', { class: 'chip' + (tags.has(t.id) ? ' on' : ''), type: 'button', 'aria-pressed': String(tags.has(t.id)) }, '#' + t.name);
+      c.addEventListener('click', () => {
+        if (tags.has(t.id)) tags.delete(t.id); else tags.add(t.id);
+        c.classList.toggle('on', tags.has(t.id));
+        c.setAttribute('aria-pressed', String(tags.has(t.id)));
+      });
+      return c;
+    });
+    const stt = h('p', { class: 'status', role: 'status' });
+    const btn = h('button', { class: 'bigbtn', type: 'button' }, '思考メモに入れる');
+    btn.addEventListener('click', async () => {
+      const own = ta.value.trim();
+      const parts = [];
+      if (own) parts.push(own);
+      if (quote) parts.push((o.quoteLabel ? o.quoteLabel + '：' : '') + '「' + quote + '」' + (o.note ? '\n' + o.note : ''));
+      else if (o.note) parts.push(o.note);
+      if (it && withSum) parts.push(memoOf(it).body);
+      else if (it) parts.push('詳しく：' + linkOf(it));
+      if (!parts.length) { ta.focus(); return; }
+      // ひとことも引用もなく要約だけなら、いつもの固定ID(2回送っても増えない)
+      const seed = !own && !quote ? (it ? memoOf(it).seed : o.seed) : null;
+      btn.disabled = true; btn.textContent = '送信中…'; stt.className = 'status'; stt.textContent = '';
+      try {
+        await sendMemo(seed, parts.join('\n\n'), { tagIds: [...tags], source: src });
+        if (it && !own && !quote) store.st.set(store.sentId(it), { at: new Date().toISOString() });
+        close();
+        toast('思考メモに入れました（どこから：' + where.slice(0, 24) + '）');
+        if (o.onSent) o.onSent();
+      } catch (e) {
+        btn.disabled = false; btn.textContent = '思考メモに入れる';
+        stt.className = 'status err';
+        stt.textContent = sendError(e);
+      }
+    });
+    const q = quote ? h('blockquote', { class: 'mm-q' }) : null;
+    if (q) { if (o.quoteLabel) q.append(h('small', null, o.quoteLabel)); q.append(quote); }
+    sheet.append(...[
+      h('h3', null, '思考メモに書く'),
+      h('p', { class: 'mm-src' }, h('span', null, 'どこから'), where),
+      q, ta, sumBox,
+      h('div', { class: 'pre mm-tags' }, chips),
+      btn, stt].filter(Boolean));
+    // 引用があるときは、すぐ打てるように
+    setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { /* そのまま */ } }, 60);
+  });
+}
+
 export function sendError(e) {
   if (navigator.onLine === false) return '圏外のようです。つながってからもう一度どうぞ。';
   if (e && e.message === 'nokey') return '合言葉を入れると送れます。もう一度押してください。';
@@ -118,27 +201,15 @@ export function actionBar(it) {
   const send = h('button', { class: 'send', type: 'button' });
   const stt = h('p', { class: 'status', role: 'status' });
   const paintSend = () => {
+    // 一度送っても、別のひとことを足して何度でも書ける
     if (store.st.has(store.sentId(it))) {
-      send.className = 'send done'; send.disabled = true; send.textContent = '✓ 思考メモに保存済み';
+      send.className = 'send done'; send.disabled = false; send.textContent = '✓ 思考メモに送り済み・もう一度書く';
     } else {
-      send.className = 'send'; send.disabled = false; send.textContent = '思考メモに送る（要約だけ）';
+      send.className = 'send'; send.disabled = false; send.textContent = '思考メモに書く';
     }
   };
   paintSend();
-  send.addEventListener('click', async () => {
-    const m = memoOf(it);
-    send.disabled = true; send.textContent = '送信中…'; stt.className = 'status'; stt.textContent = '';
-    try {
-      await sendMemo(m.seed, m.body);
-      store.st.set(store.sentId(it), { at: new Date().toISOString() });
-      paintSend();
-      stt.textContent = '要約と、この記事へのリンクを「知識」タグで保存しました。';
-    } catch (e) {
-      paintSend();
-      stt.className = 'status err';
-      stt.textContent = sendError(e);
-    }
-  });
+  send.addEventListener('click', () => openMemoSheet({ it, onSent: paintSend }));
 
   const save = h('button', { class: 'ghost', type: 'button' });
   const paintSave = () => {
@@ -180,6 +251,44 @@ export function actionBar(it) {
     row.style.gridTemplateColumns = '1fr 1fr';
   }
   box.append(send, row, stt);
+  box._it = it; // 本文の文を選んだときの「思考メモへ」が、どの記事かを知るため
   return box;
 }
 
+
+/* ---------- 本文の文を選んだら「思考メモへ」 ----------
+   記事の本文を指やマウスでなぞって選ぶと、画面の下に「選んだ所を思考メモへ」が出る。 */
+let selBtn = null;
+let selTimer = 0;
+function selectedInArticle() {
+  const sel = window.getSelection && window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const text = sel.toString().replace(/\s+/g, ' ').trim();
+  if (text.length < 2 || text.length > 400) return null;
+  const node = sel.getRangeAt(0).commonAncestorContainer;
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  const layer = el && el.closest('.layer');
+  if (!layer || el.closest('button, a, textarea, input, .sheet')) return null;
+  const bar = layer.querySelector('.actions');
+  return bar && bar._it ? { text, it: bar._it } : null;
+}
+function paintSelBtn() {
+  const hit = selectedInArticle();
+  if (!hit) { if (selBtn) selBtn.hidden = true; return; }
+  if (!selBtn) {
+    selBtn = h('button', { class: 'selmemo', type: 'button' }, icon('memo', 17), '選んだ所を思考メモへ');
+    // 押したときに選択が外れても、その前に読んだ中身で開く
+    selBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+    selBtn.addEventListener('click', () => {
+      const cur = selBtn._hit;
+      selBtn.hidden = true;
+      if (!cur) return;
+      try { window.getSelection().removeAllRanges(); } catch (e) { /* そのまま */ }
+      openMemoSheet({ it: cur.it, quote: cur.text, quoteLabel: '気になった所' });
+    });
+    document.body.append(selBtn);
+  }
+  selBtn._hit = hit;
+  selBtn.hidden = false;
+}
+document.addEventListener('selectionchange', () => { clearTimeout(selTimer); selTimer = setTimeout(paintSelBtn, 250); });

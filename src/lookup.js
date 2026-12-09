@@ -8,7 +8,7 @@ import * as store from './store.js';
 import { icon } from './art.js';
 import { openSheet } from './ui.js';
 import { go } from './nav.js';
-import { sendMemo, sendError, linkOf } from './actions.js';
+import { openMemoSheet } from './actions.js';
 
 /* =====================================================================
    Wikipedia(日本語版)
@@ -182,6 +182,28 @@ function appHits(term, cur) {
   return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.n - b.n));
 }
 
+// 言葉が出てきた一文(句点で区切る)。読み取れなければ空
+function sentenceAround(range, term) {
+  try {
+    const node = range.startContainer;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    const blk = el && el.closest(BLOCKS);
+    if (!blk) return '';
+    const pre = document.createRange();
+    pre.selectNodeContents(blk);
+    pre.setEnd(range.startContainer, range.startOffset);
+    const text = blk.textContent;
+    const at = pre.toString().length;
+    const s = text.lastIndexOf('。', Math.max(0, at - 1)) + 1;
+    let e2 = text.indexOf('。', at + term.length - 1);
+    e2 = e2 < 0 ? text.length : e2 + 1;
+    const out = text.slice(s, e2).replace(/\s+/g, ' ').trim();
+    return out.length > 160 ? out.slice(0, 158) + '…' : out;
+  } catch (err) {
+    return '';
+  }
+}
+
 // ctx.it   : いま読んでいる記事(長押し・用語メモから開いたとき)
 // ctx.picks: 長押しした所から読み取った言葉の候補 [{ term, range }]。先頭が name。
 // ctx.cands: 押した所を含む言葉をもっと細かく並べたもの。Wikipedia にある形へ寄せるのに使う。
@@ -263,33 +285,30 @@ export function openTermSheet(name, ctx) {
       const paintMemo = (msg) => {
         const done = store.st.has(sid);
         memo.className = 'sbtn' + (done ? ' done' : '');
-        memo.disabled = done;
         memo.replaceChildren(icon(done ? 'check' : 'memo', 20),
-          h('span', null, done ? '思考メモに保存済み' : '思考メモに送る',
-            h('small', null, msg || (e ? '用語と説明を「知識」タグで保存します' : '言葉と Wikipedia の説明を「知識」タグで保存します'))));
+          h('span', null, done ? '思考メモに書いた(もう一度書ける)' : '思考メモに書く',
+            h('small', null, msg || 'この言葉と説明に、ひとこと添えて思考メモへ')));
       };
       paintMemo();
-      memo.addEventListener('click', async () => {
-        memo.disabled = true;
-        let seed;
-        let text;
-        if (e) {
-          const first = e.uses[0];
-          seed = 'term-' + e.key;
-          text = e.term + '：' + e.desc + '\n\n詳しく：' + (first ? APP_URL + '#/news/' + first.date + '/' + first.n : APP_URL);
-        } else {
-          seed = 'lookup-' + norm(term);
-          text = page ? term + '：' + brief(page.extract) + '（Wikipedia）\n\n詳しく：' + wikiA.href : term + '（あとで調べる言葉）';
-          if (o.it) text += '\n出てきた記事：' + linkOf(o.it);
-        }
-        try {
-          await sendMemo(seed, text);
-          store.st.set(sid, { at: new Date().toISOString() });
-          paintMemo();
-        } catch (err) {
-          memo.disabled = false;
-          paintMemo(sendError(err));
-        }
+      memo.addEventListener('click', () => {
+        // 用語の説明(用語メモか Wikipedia)と、言葉が出てきた一文を添える
+        let note;
+        if (e) note = e.desc;
+        else if (page) note = brief(page.extract) + '（Wikipedia ' + wikiA.href + '）';
+        else note = '(あとで調べる言葉)';
+        const sentence = pk && pk.range ? sentenceAround(pk.range, term) : '';
+        if (sentence && sentence !== term) note += '\n出てきた文：' + sentence;
+        const first = e && e.uses[0];
+        const fromIt = o.it || (first ? store.item('news', first.date, first.n) : null);
+        openMemoSheet({
+          it: fromIt,
+          quote: term,
+          quoteLabel: '気になった言葉',
+          note,
+          seed: e ? 'term-' + e.key : 'lookup-' + norm(term),
+          source: { kind: 'asayomi', app: 'asayomi', sub: '用語', name: term, url: APP_URL },
+          onSent: () => store.st.set(sid, { at: new Date().toISOString() }),
+        });
       });
       body.append(memo);
 
