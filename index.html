@@ -2,60 +2,49 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>あさよみ</title>
-<meta name="description" content="毎朝のニュース・雑学・マナー・学問">
-<meta name="theme-color" content="#ffffff">
-<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>あさよみ(引っこしました)</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="あさよみ">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
-<link rel="stylesheet" href="css/app.css">
-  <script src="aikotoba.js" data-app="あさよみ" data-auto></script>
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#f6f1e7">
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", sans-serif; background: #f6f1e7; color: #3a3530; }
+  main { max-width: 30rem; margin: 0 auto; padding: 3rem 1.4rem; line-height: 1.8; }
+  h1 { font-size: 1.3rem; margin: 0 0 1rem; }
+  a.go { display: block; text-align: center; background: #b5563b; color: #fff; text-decoration: none; border-radius: 12px; padding: .9rem; font-weight: 700; margin: 1.4rem 0; }
+  ol { padding-left: 1.3rem; }
+  small { color: #8a8076; }
+</style>
 </head>
 <body>
-<!-- 手描き風のゆらぎ(雑学のイラスト共通) -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <filter id="hd" x="-5%" y="-5%" width="110%" height="110%">
-    <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/>
-    <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
-  </filter>
-</svg>
-
-<header class="bar" id="bar"></header>
-<main id="view"></main>
-<div id="layers"></div>
-<div id="toast" role="status" aria-live="polite"></div>
-<noscript><p style="padding:24px">このアプリは JavaScript を使います。</p></noscript>
-
-<script type="module" src="src/main.js"></script>
+<main>
+  <h1>あさよみは新しい住所に引っこしました</h1>
+  <p>新しい住所: <b>asayomi.github.io</b><br>読んだ記録などはクラウドにあるので、そのまま使えます。</p>
+  <a class="go" id="go" href="https://asayomi.github.io/">新しいあさよみを開く</a>
+  <div id="home" hidden>
+    <p>iPhone のホーム画面に置いている人は、置き直してください。</p>
+    <ol>
+      <li>上のボタンで新しいあさよみを開く(Safari で開きます)</li>
+      <li>共有ボタン →「ホーム画面に追加」</li>
+      <li>この古い「あさよみ」のアイコンは長押しして削除</li>
+    </ol>
+  </div>
+  <p><small>同じ住所にほかのアプリ(ひきがたりなど)があると、ロック画面の「再生中」を押したときに別のアプリが開いてしまうため、あさよみだけ住所を分けました。</small></p>
+</main>
 <script>
-  // 手元での確認中(localhost)は控えを使わない。直したものがすぐ出るようにするため。
-  if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
-      // 新しい版が入ったら、その場で1回だけ読み込み直す(古い画面が出続けないように)。聞いている最中は待つ
-      var had = !!navigator.serviceWorker.controller, done = false;
-      navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (!had || done) return;
-        done = true;
-        var go = function () {
-          var a = document.querySelectorAll('audio'), busy = false;
-          for (var i = 0; i < a.length; i++) if (!a[i].paused) busy = true;
-          if (window.__asayomiPlaying && window.__asayomiPlaying()) busy = true;
-          if (busy) setTimeout(go, 30000); else location.reload();
-        };
-        go();
-      });
-    });
-  }
+(function () {
+  var key = '';
+  try { key = localStorage.getItem('jibun-note:key') || ''; } catch (e) { /* 読めない */ }
+  var hash = location.hash && location.hash !== '#' ? location.hash : '';
+  if (key) hash = (hash ? hash + '&' : '#') + 'k=' + encodeURIComponent(key);
+  var url = 'https://asayomi.github.io/' + hash;
+  document.getElementById('go').href = url;
+  var standalone = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (standalone) document.getElementById('home').hidden = false;
+  else location.replace(url);
+  // 古いあさよみの控え(サービスワーカー)を片づける
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();
 </script>
 </body>
 </html>
